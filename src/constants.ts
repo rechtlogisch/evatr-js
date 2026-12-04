@@ -67,6 +67,7 @@ export const STATUS_MESSAGES: Record<string, StatusMessage> = {
     status: 'evatr-0001',
     message: 'Bitte bestätigen Sie den Datenschutzhinweis.',
     category: 'Hint',
+    http: 200,
     field: 'datenschutz',
   },
   'evatr-0002': {
@@ -223,7 +224,7 @@ export const STATUS_MESSAGES: Record<string, StatusMessage> = {
   'evatr-2008': {
     status: 'evatr-2008',
     message:
-      'Die angefragte USt-IdNr. ist zum Anfragezeitpunkt gültig. Für die qualifizierte Bestätigungsanfrage liegt einer Besonderheit vor. Für Rückfragen wenden Sie sich an das BZSt.',
+      'Die angefragte USt-IdNr. ist zum Anfragezeitpunkt gültig. Für die qualifizierte Bestätigungsanfrage liegt eine Besonderheit vor. Für Rückfragen wenden Sie sich an das BZSt.',
     category: 'Hint',
     http: 200,
   },
