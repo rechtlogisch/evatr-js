@@ -7,6 +7,9 @@ import { join } from 'path';
 import { ApiStatusMessage, StatusMessage, StatusMessageCategory } from './types';
 import { STATUS_MESSAGES as FALLBACK_STATUS_MESSAGES } from './constants';
 
+/** Status requiring privacy notice confirmation; HTTP 200, but not a validation result */
+const CONSENT_REQUIRED_STATUS = 'evatr-0001';
+
 /**
  * Status message loader that can load from files or fallback to constants
  */
@@ -174,6 +177,11 @@ export class StatusMessages {
    * Check if status code indicates success
    */
   static isSuccessStatus(statusCode: string): boolean {
+    // evatr-0001 (privacy notice confirmation required) carries HTTP 200, but no
+    // validation has taken place yet, so it must not count as success.
+    if (statusCode === CONSENT_REQUIRED_STATUS) {
+      return false;
+    }
     const message = this.getStatusMessage(statusCode);
     return message?.category === 'Result' || message?.http === 200;
   }

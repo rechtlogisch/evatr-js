@@ -172,6 +172,11 @@ describe('StatusMessages', () => {
       expect(StatusMessages.isSuccessStatus('evatr-2002')).toBe(true); // HTTP 200
     });
 
+    it('should not classify consent-required status as success despite HTTP 200', () => {
+      expect(StatusMessages.getStatusMessage('evatr-0001')?.http).toBe(200);
+      expect(StatusMessages.isSuccessStatus('evatr-0001')).toBe(false);
+    });
+
     it('should identify error status correctly', () => {
       expect(StatusMessages.isErrorStatus('evatr-0004')).toBe(true);
       expect(StatusMessages.isErrorStatus('evatr-0000')).toBe(false);
