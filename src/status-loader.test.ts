@@ -207,8 +207,9 @@ describe('StatusMessages', () => {
 
     it('should get messages by HTTP code', () => {
       const http200Messages = StatusMessages.getStatusMessagesByHttp(200);
-      expect(http200Messages).toHaveLength(4);
+      expect(http200Messages).toHaveLength(5);
       expect(http200Messages.map((m) => m.status)).toContain('evatr-0000');
+      expect(http200Messages.map((m) => m.status)).toContain('evatr-0001');
       expect(http200Messages.map((m) => m.status)).toContain('evatr-2002');
       expect(http200Messages.map((m) => m.status)).toContain('evatr-2006');
       expect(http200Messages.map((m) => m.status)).toContain('evatr-2008');
@@ -271,8 +272,7 @@ describe('StatusMessages', () => {
         Hint: 10,
       });
       expect(stats.byHttp).toEqual({
-        0: 1, // evatr-0001 has no http in API
-        200: 4,
+        200: 5,
         400: 6,
         403: 3,
         404: 2,
