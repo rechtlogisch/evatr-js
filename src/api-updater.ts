@@ -118,8 +118,9 @@ export class EvatrApiUpdater {
         }
       }
 
-      const hasUpdate = !currentVersion || currentVersion !== latestVersion;
       const diff = this.compareApiDocs(localDocs, apiDocs, currentVersion, latestVersion);
+      const hasPathChanges = diff.pathsAdded.length > 0 || diff.pathsRemoved.length > 0;
+      const hasUpdate = !currentVersion || currentVersion !== latestVersion || hasPathChanges;
 
       return {
         hasUpdate,
@@ -461,9 +462,18 @@ export class EvatrApiUpdater {
         : apiDocsResult.hasUpdate;
 
       if (apiDocsCountsAsChange) {
-        console.log(
-          `🔄 API docs update available: ${apiDocsResult.currentVersion ?? '(none)'} → ${apiDocsResult.latestVersion}`
-        );
+        if (
+          apiDocsResult.currentVersion &&
+          apiDocsResult.currentVersion === apiDocsResult.latestVersion
+        ) {
+          console.log(
+            `🔄 API docs OpenAPI paths changed (version unchanged: ${apiDocsResult.latestVersion})`
+          );
+        } else {
+          console.log(
+            `🔄 API docs update available: ${apiDocsResult.currentVersion ?? '(none)'} → ${apiDocsResult.latestVersion}`
+          );
+        }
         if (apiDocsResult.diff) {
           this.printApiDocsDiff(apiDocsResult.diff);
         }
@@ -478,6 +488,9 @@ export class EvatrApiUpdater {
         }
       } else {
         console.log('📄 API docs are up to date');
+        if (apiDocsResult.diff) {
+          this.printApiDocsDiff(apiDocsResult.diff);
+        }
       }
 
       // Check status messages against committed constants

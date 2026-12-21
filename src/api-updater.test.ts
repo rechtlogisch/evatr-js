@@ -67,6 +67,27 @@ describe('EvatrApiUpdater', () => {
       expect(result.latestVersion).toBe('v:1.2.3.6-FINAL.726');
     });
 
+    it('should detect update when version is same but OpenAPI paths change', async () => {
+      const mockApiDocs = {
+        info: { version: 'v:1.2.3.6-FINAL.726' },
+        paths: { '/v1/abfrage': {}, '/v1/info/new': {} },
+      };
+      const mockLocalDocs = {
+        info: { version: 'v:1.2.3.6-FINAL.726' },
+        paths: { '/v1/abfrage': {} },
+      };
+
+      mockedAxios.get.mockResolvedValue({ data: mockApiDocs });
+      mockedExistsSync.mockReturnValue(true);
+      mockedReadFileSync.mockReturnValue(JSON.stringify(mockLocalDocs));
+
+      const result = await EvatrApiUpdater.checkApiDocsUpdate();
+
+      expect(result.hasUpdate).toBe(true);
+      expect(result.diff?.versionChanged).toBe(false);
+      expect(result.diff?.pathsAdded).toEqual(['/v1/info/new']);
+    });
+
     it('should handle missing local file', async () => {
       const mockApiDocs = {
         info: {
@@ -559,6 +580,27 @@ export const STATUS_MESSAGES: Record<string, ApiStatusMessage> = {};
       const result = await EvatrApiUpdater.checkAndUpdateAll({ ci: true });
       expect(result.hasChanges).toBe(false);
       expect(result.apiDocs.hasUpdate).toBe(true); // missing local file
+      expect(mockedWriteFileSync).not.toHaveBeenCalled();
+    });
+
+    it('should count OpenAPI path changes as updates in CI when a local baseline exists', async () => {
+      const apiDocsResponse = {
+        data: { info: { version: '1.0.0' }, paths: { '/old': {}, '/new': {} } },
+      };
+      (axios.get as jest.MockedFunction<typeof axios.get>).mockResolvedValueOnce(apiDocsResponse);
+      mockedExistsSync.mockReturnValue(true);
+      mockedReadFileSync.mockReturnValue(
+        JSON.stringify({ info: { version: '1.0.0' }, paths: { '/old': {} } })
+      );
+
+      (axios.get as jest.MockedFunction<typeof axios.get>).mockResolvedValueOnce({
+        data: EvatrApiUpdater.committedStatusMessagesAsApi(),
+      });
+
+      const result = await EvatrApiUpdater.checkAndUpdateAll({ ci: true });
+      expect(result.hasChanges).toBe(true);
+      expect(result.apiDocs.hasUpdate).toBe(true);
+      expect(result.apiDocs.diff?.pathsAdded).toEqual(['/new']);
       expect(mockedWriteFileSync).not.toHaveBeenCalled();
     });
 
