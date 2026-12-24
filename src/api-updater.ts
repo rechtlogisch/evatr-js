@@ -31,7 +31,44 @@ export interface StatusMessageDiff {
     old: ApiStatusMessage;
     new: ApiStatusMessage;
   }>;
+  ignored?: IgnoredStatusMessageDiff[];
 }
+
+export type StatusMessageField = 'kategorie' | 'httpcode' | 'feld' | 'meldung';
+
+export interface IgnoredStatusMessageDiff {
+  status: string;
+  field: StatusMessageField;
+  /** Expected value in committed STATUS_MESSAGES (src/constants.ts) */
+  expectedLocal: ApiStatusMessage[StatusMessageField];
+  /** Known upstream API value to ignore */
+  ignoredRemote: ApiStatusMessage[StatusMessageField];
+  /** Why this upstream difference is intentionally ignored */
+  reason: string;
+}
+
+/**
+ * Known upstream API quirks intentionally ignored when comparing remote
+ * status messages against committed STATUS_MESSAGES in src/constants.ts.
+ */
+export const IGNORED_STATUS_MESSAGE_DIFFS: readonly IgnoredStatusMessageDiff[] = [
+  {
+    status: 'evatr-0001',
+    field: 'httpcode',
+    expectedLocal: 200,
+    ignoredRemote: undefined,
+    reason: 'Upstream API omits httpcode for evatr-0001; local constants keep 200.',
+  },
+  {
+    status: 'evatr-2008',
+    field: 'meldung',
+    expectedLocal:
+      'Die angefragte USt-IdNr. ist zum Anfragezeitpunkt gültig. Für die qualifizierte Bestätigungsanfrage liegt eine Besonderheit vor. Für Rückfragen wenden Sie sich an das BZSt.',
+    ignoredRemote:
+      'Die angefragte USt-IdNr. ist zum Anfragezeitpunkt gültig. Für die qualifizierte Bestätigungsanfrage liegt einer Besonderheit vor. Für Rückfragen wenden Sie sich an das BZSt.',
+    reason: 'Upstream API contains typo "einer Besonderheit" instead of "eine Besonderheit".',
+  },
+];
 
 export interface ApiDocsDiff {
   versionChanged: boolean;
@@ -299,7 +336,8 @@ export class EvatrApiUpdater {
    */
   private static compareStatusMessages(
     current: ApiStatusMessage[],
-    latest: ApiStatusMessage[]
+    latest: ApiStatusMessage[],
+    ignoredDiffs: readonly IgnoredStatusMessageDiff[] = IGNORED_STATUS_MESSAGE_DIFFS
   ): StatusMessageDiff {
     const currentMap = new Map(current.map((msg) => [msg.status, msg]));
     const latestMap = new Map(latest.map((msg) => [msg.status, msg]));
@@ -307,14 +345,19 @@ export class EvatrApiUpdater {
     const added: ApiStatusMessage[] = [];
     const removed: ApiStatusMessage[] = [];
     const modified: Array<{ status: string; old: ApiStatusMessage; new: ApiStatusMessage }> = [];
+    const ignored: IgnoredStatusMessageDiff[] = [];
 
     // Find added and modified messages
     for (const [status, latestMsg] of latestMap) {
       const currentMsg = currentMap.get(status);
       if (!currentMsg) {
         added.push(latestMsg);
-      } else if (!this.statusMessagesEqual(currentMsg, latestMsg)) {
-        modified.push({ status, old: currentMsg, new: latestMsg });
+      } else {
+        const matchedIgnored = this.findIgnoredFieldDiffs(currentMsg, latestMsg, ignoredDiffs);
+        ignored.push(...matchedIgnored);
+        if (!this.statusMessagesEqual(currentMsg, latestMsg, ignoredDiffs)) {
+          modified.push({ status, old: currentMsg, new: latestMsg });
+        }
       }
     }
 
@@ -325,19 +368,73 @@ export class EvatrApiUpdater {
       }
     }
 
-    return { added, removed, modified };
+    return { added, removed, modified, ignored };
   }
 
   /**
-   * Field-aware equality for status messages (ignores key order)
+   * Find all ignored field diff rules that matched between a local and remote status message
    */
-  private static statusMessagesEqual(a: ApiStatusMessage, b: ApiStatusMessage): boolean {
-    const keys = ['status', 'kategorie', 'httpcode', 'feld', 'meldung'] as const;
+  private static findIgnoredFieldDiffs(
+    localMsg: ApiStatusMessage,
+    remoteMsg: ApiStatusMessage,
+    ignoredDiffs: readonly IgnoredStatusMessageDiff[] = IGNORED_STATUS_MESSAGE_DIFFS
+  ): IgnoredStatusMessageDiff[] {
+    const matched: IgnoredStatusMessageDiff[] = [];
+    const keys: readonly StatusMessageField[] = ['kategorie', 'httpcode', 'feld', 'meldung'];
+    for (const key of keys) {
+      const left = localMsg[key];
+      const right = remoteMsg[key];
+      if (left === right) continue;
+      const rule = ignoredDiffs.find(
+        (r) =>
+          r.status === localMsg.status &&
+          r.field === key &&
+          r.expectedLocal === left &&
+          r.ignoredRemote === right
+      );
+      if (rule) {
+        matched.push(rule);
+      }
+    }
+    return matched;
+  }
+
+  /**
+   * Check whether a specific field difference matches an intentionally ignored upstream quirk
+   */
+  private static isIgnoredFieldDiff(
+    status: string,
+    field: StatusMessageField,
+    localVal: ApiStatusMessage[StatusMessageField],
+    remoteVal: ApiStatusMessage[StatusMessageField],
+    ignoredDiffs: readonly IgnoredStatusMessageDiff[] = IGNORED_STATUS_MESSAGE_DIFFS
+  ): boolean {
+    return ignoredDiffs.some(
+      (rule) =>
+        rule.status === status &&
+        rule.field === field &&
+        rule.expectedLocal === localVal &&
+        rule.ignoredRemote === remoteVal
+    );
+  }
+
+  /**
+   * Field-aware equality for status messages (ignores key order and configured upstream quirks)
+   */
+  private static statusMessagesEqual(
+    a: ApiStatusMessage,
+    b: ApiStatusMessage,
+    ignoredDiffs: readonly IgnoredStatusMessageDiff[] = IGNORED_STATUS_MESSAGE_DIFFS
+  ): boolean {
+    if (a.status !== b.status) return false;
+    const keys: readonly StatusMessageField[] = ['kategorie', 'httpcode', 'feld', 'meldung'];
     for (const key of keys) {
       const left = a[key];
       const right = b[key];
       if (left === undefined && right === undefined) continue;
-      if (left !== right) return false;
+      if (left === right) continue;
+      if (this.isIgnoredFieldDiff(a.status, key, left, right, ignoredDiffs)) continue;
+      return false;
     }
     return true;
   }
@@ -388,7 +485,7 @@ export class EvatrApiUpdater {
         for (const key of keys) {
           const oldVal = old[key];
           const newVal = newMsg[key];
-          if (oldVal !== newVal) {
+          if (oldVal !== newVal && !this.isIgnoredFieldDiff(status, key, oldVal, newVal)) {
             console.log(`    ${key}:`);
             console.log(`      - ${this.formatFieldValue(oldVal)}`);
             console.log(`      + ${this.formatFieldValue(newVal)}`);
@@ -401,7 +498,22 @@ export class EvatrApiUpdater {
       console.log('✅ No differences found');
     }
 
+    if (diff.ignored && diff.ignored.length > 0) {
+      this.printIgnoredStatusMessageDiffs(diff.ignored);
+    }
+
     console.log('');
+  }
+
+  /**
+   * Print intentionally ignored upstream status message differences
+   */
+  static printIgnoredStatusMessageDiffs(ignored: readonly IgnoredStatusMessageDiff[]): void {
+    if (ignored.length === 0) return;
+    console.log(`⏭️ Ignored known upstream status message differences (${ignored.length}):`);
+    for (const item of ignored) {
+      console.log(`  - ${item.status} (${item.field}): ${item.reason}`);
+    }
   }
 
   /**
@@ -512,6 +624,9 @@ export class EvatrApiUpdater {
         }
       } else {
         console.log('📋 Status Messages are up to date');
+        if (statusResult.diff?.ignored && statusResult.diff.ignored.length > 0) {
+          this.printIgnoredStatusMessageDiffs(statusResult.diff.ignored);
+        }
       }
 
       const hasChanges = apiDocsCountsAsChange || statusResult.hasUpdate;

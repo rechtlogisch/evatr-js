@@ -289,16 +289,70 @@ describe('EvatrApiUpdater', () => {
 
     it('should detect missing optional httpcode as a modification', () => {
       const current = [
-        { status: 'evatr-0001', kategorie: 'Hinweis', httpcode: 200, meldung: 'Hint' },
+        { status: 'evatr-0002', kategorie: 'Hinweis', httpcode: 400, meldung: 'Hint' },
       ];
-      const latest = [{ status: 'evatr-0001', kategorie: 'Hinweis', meldung: 'Hint' }];
+      const latest = [{ status: 'evatr-0002', kategorie: 'Hinweis', meldung: 'Hint' }];
 
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const diff = (EvatrApiUpdater as any).compareStatusMessages(current, latest);
 
       expect(diff.modified).toHaveLength(1);
-      expect(diff.modified[0].old.httpcode).toBe(200);
+      expect(diff.modified[0].old.httpcode).toBe(400);
       expect(diff.modified[0].new.httpcode).toBeUndefined();
+    });
+
+    it('should ignore known upstream quirks for evatr-0001 and evatr-2008', () => {
+      const committed = EvatrApiUpdater.committedStatusMessagesAsApi();
+      const latest = committed.map((msg) => {
+        if (msg.status === 'evatr-0001') {
+          return {
+            status: msg.status,
+            kategorie: msg.kategorie,
+            feld: msg.feld,
+            meldung: msg.meldung,
+          };
+        }
+        if (msg.status === 'evatr-2008') {
+          return {
+            ...msg,
+            meldung: msg.meldung.replace('liegt eine Besonderheit', 'liegt einer Besonderheit'),
+          };
+        }
+        return msg;
+      });
+
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const diff = (EvatrApiUpdater as any).compareStatusMessages(committed, latest);
+
+      expect(diff.added).toHaveLength(0);
+      expect(diff.removed).toHaveLength(0);
+      expect(diff.modified).toHaveLength(0);
+      expect(diff.ignored).toHaveLength(2);
+      expect(diff.ignored.map((i: { status: string }) => i.status)).toEqual([
+        'evatr-0001',
+        'evatr-2008',
+      ]);
+    });
+
+    it('should still detect non-ignored changes on evatr-0001 and evatr-2008', () => {
+      const committed = EvatrApiUpdater.committedStatusMessagesAsApi();
+      const latest = committed.map((msg) => {
+        if (msg.status === 'evatr-0001') {
+          return { ...msg, httpcode: 400 };
+        }
+        if (msg.status === 'evatr-2008') {
+          return { ...msg, meldung: 'Completely different wording.' };
+        }
+        return msg;
+      });
+
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const diff = (EvatrApiUpdater as any).compareStatusMessages(committed, latest);
+
+      expect(diff.modified.map((m: { status: string }) => m.status)).toEqual([
+        'evatr-0001',
+        'evatr-2008',
+      ]);
     });
   });
 
@@ -368,16 +422,16 @@ describe('EvatrApiUpdater', () => {
         removed: [],
         modified: [
           {
-            status: 'evatr-0001',
+            status: 'evatr-0002',
             old: {
-              status: 'evatr-0001',
+              status: 'evatr-0002',
               kategorie: 'Hinweis' as const,
-              httpcode: 200,
+              httpcode: 400,
               meldung: 'Old message',
             },
             // Remote payloads sometimes omit httpcode
             new: {
-              status: 'evatr-0001',
+              status: 'evatr-0002',
               kategorie: 'Hinweis' as const,
               meldung: 'New message',
             } as { status: string; kategorie: 'Hinweis'; meldung: string; httpcode?: number },
@@ -625,6 +679,38 @@ export const STATUS_MESSAGES: Record<string, ApiStatusMessage> = {};
       expect(result.hasChanges).toBe(true);
       expect(result.statusMessages.hasUpdate).toBe(true);
       expect(mockedWriteFileSync).not.toHaveBeenCalled();
+    });
+
+    it('should log ignored upstream status message differences during checkAndUpdateAll', async () => {
+      const consoleSpy = jest.spyOn(console, 'log').mockImplementation();
+
+      const apiDocsResponse = { data: { info: { version: '1.0.0' }, paths: {} } };
+      (axios.get as jest.MockedFunction<typeof axios.get>).mockResolvedValueOnce(apiDocsResponse);
+      mockedExistsSync.mockReturnValue(false);
+
+      const remoteWithQuirks = EvatrApiUpdater.committedStatusMessagesAsApi().map((msg) => {
+        if (msg.status === 'evatr-0001') {
+          return {
+            status: msg.status,
+            kategorie: msg.kategorie,
+            feld: msg.feld,
+            meldung: msg.meldung,
+          };
+        }
+        return msg;
+      });
+      (axios.get as jest.MockedFunction<typeof axios.get>).mockResolvedValueOnce({
+        data: remoteWithQuirks,
+      });
+
+      const result = await EvatrApiUpdater.checkAndUpdateAll({ ci: true });
+      expect(result.hasChanges).toBe(false);
+      expect(consoleSpy).toHaveBeenCalledWith(
+        expect.stringContaining('Ignored known upstream status message differences (1)')
+      );
+      expect(consoleSpy).toHaveBeenCalledWith(expect.stringContaining('evatr-0001 (httpcode)'));
+
+      consoleSpy.mockRestore();
     });
 
     it('should handle errors in checkAndUpdateAll', async () => {
