@@ -458,6 +458,32 @@ describe('EvatrApiUpdater', () => {
 
       expect(() => EvatrApiUpdater.printStatusMessageDiff(diff)).not.toThrow();
     });
+
+    it('should print ignored known differences from printStatusMessageDiff', () => {
+      const consoleSpy = jest.spyOn(console, 'log').mockImplementation();
+      const diff = {
+        added: [],
+        removed: [],
+        modified: [],
+        ignored: [
+          {
+            status: 'evatr-0001',
+            field: 'httpcode' as const,
+            expectedLocal: 200,
+            ignoredRemote: undefined,
+            reason: 'Upstream API omits httpcode for evatr-0001; local constants keep 200.',
+          },
+        ],
+      };
+
+      EvatrApiUpdater.printStatusMessageDiff(diff);
+
+      expect(consoleSpy).toHaveBeenCalledWith(
+        expect.stringContaining('Ignored known upstream status message differences (1)')
+      );
+      expect(consoleSpy).toHaveBeenCalledWith(expect.stringContaining('evatr-0001 (httpcode)'));
+      consoleSpy.mockRestore();
+    });
   });
 
   describe('compareApiDocs / printApiDocsDiff', () => {
