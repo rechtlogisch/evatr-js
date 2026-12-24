@@ -359,8 +359,11 @@ try {
 The library includes utilities to check for API updates:
 
 ```bash
-# Check for all updates
+# Check for all updates (compares against STATUS_MESSAGES in src/constants.ts)
 npm run update:api check
+
+# CI mode: print a full field-level diff, do not download, exit 1 if anything changed
+npm run update:api check -- --ci
 
 # Check only API documentation
 npm run update:api api-docs
@@ -371,9 +374,9 @@ npm run update:api status-messages
 
 ### Update Workflow
 
-1. **Check for updates**: Run `npm run update:api check` to see if there are new versions
-2. **Inspect output**: Status message changes are displayed with added, removed, and modified messages
-3. **Compare differences**: Compare current file with updated versions using for example `diff`, New files are saved with timestamps (e.g., `statusmeldungen-2025-08-01.json`)
+1. **Check for updates**: Run `npm run update:api check` to see if remote data differs from committed `STATUS_MESSAGES`
+2. **Inspect output**: Status message changes are displayed with added, removed, and per-field modified values
+3. **Compare differences**: New downloads are saved with timestamps (e.g., `statusmeldungen-2025-08-01.json`); review them before updating constants
 4. **Update constants**: Update the TypeScript constants file with new messages:
 
 ```bash

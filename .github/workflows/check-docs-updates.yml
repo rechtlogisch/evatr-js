@@ -9,7 +9,7 @@ on:
 jobs:
   check-docs-updates:
     runs-on: ubuntu-latest
-    
+
     steps:
       - name: Check BZSt connection
         run: |
@@ -35,110 +35,18 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Restore docs cache
-        uses: actions/cache/restore@v5
-        id: docs-cache
-        with:
-          path: |
-            docs/api-docs.json
-            docs/statusmeldungen.json
-            docs/checksums.txt
-          key: docs-cache-v5-${{ hashFiles('**/package-lock.json') }}
-          restore-keys: |
-            docs-cache-v5-
-
-      - name: Download and check docs files
-        id: check-changes
+      # Compare remote API docs / status messages against the committed repo state
+      # (primarily STATUS_MESSAGES in src/constants.ts). Do not overwrite local
+      # docs before checking — that previously made the script compare the new
+      # download against itself. Raw SHA / Actions cache hashing was removed
+      # because non-semantic byte changes caused false positives and
+      # "Unable to reserve cache" warnings when hashes oscillated.
+      - name: Check for docs and status message updates
+        id: check-updates
         run: |
           set -euo pipefail
-          DIR="docs"
-          mkdir -p "$DIR"
-
-          echo "Downloading docs files..."
-          
-          # Download API docs
-          curl -s -o "$DIR/api-docs.new.json" https://api.evatr.vies.bzst.de/api-docs
-          
-          # Download status messages
-          curl -s -o "$DIR/statusmeldungen.new.json" https://api.evatr.vies.bzst.de/v1/info/statusmeldungen
-          
-          # Extract API version and compute status checksum
-          api_version=$(node -pe "try{(JSON.parse(require('fs').readFileSync('$DIR/api-docs.new.json','utf8')).info||{}).version||''}catch(e){''}")
-          
-          # Validate API version was extracted
-          if [ -z "$api_version" ]; then
-            echo "⚠️ Warning: Failed to extract API version. Checking downloaded file..."
-            head -20 "$DIR/api-docs.new.json" || true
-            echo "Setting api_version to 'unknown' to force cache refresh"
-            api_version="unknown"
-          fi
-          
-          status_checksum=$(sha256sum "$DIR/statusmeldungen.new.json" | cut -d' ' -f1)
-          
-          echo "api_version:$api_version" > "$DIR/checksums.new.txt"
-          echo "statusmeldungen:$status_checksum" >> "$DIR/checksums.new.txt"
-          
-          echo "New versions/checksums:"
-          cat "$DIR/checksums.new.txt"
-          
-          # Generate cache key from new checksums
-          cache_key_hash=$(sha256sum "$DIR/checksums.new.txt" | cut -d' ' -f1 | cut -c1-12)
-          echo "cache_key=docs-cache-v5-${cache_key_hash}" >> $GITHUB_OUTPUT
-
-          # Compare with previous versions/checksums
-          if [ -f "$DIR/checksums.txt" ]; then
-          echo "Previous versions/checksums:"
-          cat "$DIR/checksums.txt"
-          
-          if cmp -s "$DIR/checksums.txt" "$DIR/checksums.new.txt"; then
-            echo "changes_detected=false" >> $GITHUB_OUTPUT
-            echo "✅ No changes detected"
-            # Cleanup temporary downloads
-            rm -f "$DIR/api-docs.new.json" "$DIR/statusmeldungen.new.json" "$DIR/checksums.new.txt"
-          else
-            echo "changes_detected=true" >> $GITHUB_OUTPUT
-            echo "🔄 Changes detected!"
-            
-            # Update cached files
-            mv "$DIR/api-docs.new.json" "$DIR/api-docs.json"
-            mv "$DIR/statusmeldungen.new.json" "$DIR/statusmeldungen.json"
-            mv "$DIR/checksums.new.txt" "$DIR/checksums.txt"
-          fi
-          else
-          echo "changes_detected=true" >> $GITHUB_OUTPUT
-          echo "🎆 First run - treating as changes detected"
-          
-          # Save new files
-          mv "$DIR/api-docs.new.json" "$DIR/api-docs.json"
-          mv "$DIR/statusmeldungen.new.json" "$DIR/statusmeldungen.json"
-          mv "$DIR/checksums.new.txt" "$DIR/checksums.txt"
-          fi
-
-      - name: Run docs update if changes detected
-        if: steps.check-changes.outputs.changes_detected == 'true'
-        run: |
-          echo "Running npm run update:api due to detected changes..."
-          npm run update:api check
-
-      - name: Save cache after changes
-        if: steps.check-changes.outputs.changes_detected == 'true'
-        uses: actions/cache/save@v5
-        with:
-          path: |
-            docs/api-docs.json
-            docs/statusmeldungen.json
-            docs/checksums.txt
-          key: ${{ steps.check-changes.outputs.cache_key }}
-
-      - name: Fail workflow if changes detected
-        if: steps.check-changes.outputs.changes_detected == 'true'
-        run: |
-          echo "❌ Docs changes detected! Failing workflow for notification."
-          echo "📄 Check the logs above for details about what changed."
-          echo "🔧 The docs have been updated - please review the changes."
-          exit 1
-
-      - name: Success notification
-        if: steps.check-changes.outputs.changes_detected == 'false'
-        run: |
-          echo "✅ No docs changes detected. Everything is up to date!"
+          echo "Comparing remote API against committed repo state..."
+          echo "Status messages baseline: src/constants.ts (STATUS_MESSAGES)"
+          echo "API docs: local docs/api-docs.json when present; otherwise informational only"
+          echo ""
+          npm run update:api check -- --ci
