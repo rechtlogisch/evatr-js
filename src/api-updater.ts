@@ -81,10 +81,10 @@ export interface ApiDocsDiff {
 }
 
 export interface CheckAllOptions {
-  /** When false, only report differences (default: true) */
-  download?: boolean;
+  /** When false, only report differences without persisting files to disk (default: true) */
+  persist?: boolean;
   /**
-   * CI mode: never download, treat missing local api-docs as informational
+   * CI mode: never persist files to disk, treat missing local api-docs as informational
    * (not a failing change), and return whether committed state differs.
    */
   ci?: boolean;
@@ -553,15 +553,15 @@ export class EvatrApiUpdater {
   }
 
   /**
-   * Run complete update check and optionally download if needed
+   * Run complete update check and optionally persist updated files to disk
    */
   static async checkAndUpdateAll(options: CheckAllOptions = {}): Promise<CheckAllResult> {
-    const download = options.ci ? false : (options.download ?? true);
+    const persist = options.ci ? false : (options.persist ?? true);
     const ci = options.ci ?? false;
 
     console.log('🔍 Checking for eVatR API updates...\n');
     if (ci) {
-      console.log('Mode: CI (compare against committed repo state, no downloads)\n');
+      console.log('Mode: CI (compare against committed repo state, do not persist files)\n');
     }
 
     try {
@@ -589,7 +589,7 @@ export class EvatrApiUpdater {
         if (apiDocsResult.diff) {
           this.printApiDocsDiff(apiDocsResult.diff);
         }
-        if (download) {
+        if (persist) {
           await this.downloadApiDocs();
         }
       } else if (!apiDocsResult.currentVersion) {
@@ -613,7 +613,7 @@ export class EvatrApiUpdater {
         );
         this.printStatusMessageDiff(statusResult.diff);
 
-        if (download) {
+        if (persist) {
           const filepath = await this.downloadStatusMessages();
           console.log(
             '\n❓ Would you like to update the constants.ts file with the new status messages?'

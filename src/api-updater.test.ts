@@ -583,7 +583,7 @@ export const STATUS_MESSAGES: Record<string, ApiStatusMessage> = {};
         data: EvatrApiUpdater.committedStatusMessagesAsApi(),
       });
 
-      const result = await EvatrApiUpdater.checkAndUpdateAll({ download: false });
+      const result = await EvatrApiUpdater.checkAndUpdateAll({ persist: false });
       expect(result.hasChanges).toBe(false);
     });
 
@@ -639,7 +639,7 @@ export const STATUS_MESSAGES: Record<string, ApiStatusMessage> = {};
         data: EvatrApiUpdater.committedStatusMessagesAsApi(),
       });
 
-      const result = await EvatrApiUpdater.checkAndUpdateAll({ download: false });
+      const result = await EvatrApiUpdater.checkAndUpdateAll({ persist: false });
       expect(result.hasChanges).toBe(false);
 
       // Verify that the "API docs are up to date" message was logged
@@ -684,7 +684,7 @@ export const STATUS_MESSAGES: Record<string, ApiStatusMessage> = {};
       expect(mockedWriteFileSync).not.toHaveBeenCalled();
     });
 
-    it('should report status message changes in CI mode without downloading', async () => {
+    it('should report status message changes in CI mode without persisting files', async () => {
       const apiDocsResponse = { data: { info: { version: '1.0.0' }, paths: {} } };
       (axios.get as jest.MockedFunction<typeof axios.get>).mockResolvedValueOnce(apiDocsResponse);
       mockedExistsSync.mockReturnValue(false);

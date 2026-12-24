@@ -16,7 +16,7 @@ async function main(): Promise<void> {
       case 'check': {
         const result = await EvatrApiUpdater.checkAndUpdateAll({
           ci: ciMode,
-          download: !ciMode,
+          persist: !ciMode,
         });
         if (ciMode) {
           if (result.hasChanges) {
@@ -73,8 +73,8 @@ async function main(): Promise<void> {
 eVatR API Update Tool
 
 Usage:
-  npm run update:api check                    - Check for all updates (downloads when found)
-  npm run update:api check -- --ci            - CI mode: diff vs committed state, no download, exit 1 on changes
+  npm run update:api check                    - Check for all updates (persists files to docs/ when found)
+  npm run update:api check -- --ci            - CI mode: diff vs committed state, do not persist files, exit 1 on changes
   npm run update:api api-docs                 - Check and download API docs
   npm run update:api status-messages          - Check and download status messages
   npm run update:api update-constants <file>  - Update constants.ts from file
