@@ -63,9 +63,21 @@ require_cmd jq
 
 VERSION="$(npm view "$PACKAGE_NAME" version)"
 TAG="v${VERSION}"
-DEPS_JSON="$(npm view "${PACKAGE_NAME}@${VERSION}" dependencies --json 2>/dev/null || echo '{}')"
+
+# Do not swallow lookup failures: treating them as "{}" would skip lowest pins
+# and let a vulnerable range floor go unaudited.
+DEPS_JSON=""
+if ! DEPS_JSON="$(npm view "${PACKAGE_NAME}@${VERSION}" dependencies --json)"; then
+  echo "error: failed to read production dependencies for ${PACKAGE_NAME}@${VERSION}" >&2
+  exit 1
+fi
 if [[ -z "$DEPS_JSON" || "$DEPS_JSON" == "null" ]]; then
+  # Successful lookup with no declared production dependencies.
   DEPS_JSON='{}'
+fi
+if ! echo "$DEPS_JSON" | jq -e 'type == "object"' >/dev/null; then
+  echo "error: unexpected dependencies payload for ${PACKAGE_NAME}@${VERSION}: $DEPS_JSON" >&2
+  exit 1
 fi
 
 header "Published package: ${PACKAGE_NAME}@${VERSION}"
@@ -74,21 +86,31 @@ echo "$DEPS_JSON" | jq -r 'to_entries[]? | "  - \(.key): \(.value)"' || log "  (
 log "Workdir: $WORKDIR"
 
 # Lowest version on the registry that satisfies a semver range (npm view lists
-# matching versions ascending). Falls back to the raw range if none match.
+# matching versions ascending). Lookup failures and empty matches are errors:
+# falling back to the original range would let npm install the highest version.
 lowest_satisfying() {
   local name="$1"
   local range="$2"
   local matching
-  matching="$(npm view "${name}@${range}" version --json 2>/dev/null || true)"
+  if ! matching="$(npm view "${name}@${range}" version --json)"; then
+    echo "error: failed to list versions for ${name}@${range}" >&2
+    return 1
+  fi
   if [[ -z "$matching" || "$matching" == "null" ]]; then
-    printf '%s\n' "$range"
-    return
+    echo "error: no published versions of ${name} match ${range}" >&2
+    return 1
   fi
   if echo "$matching" | jq -e 'type == "array"' >/dev/null 2>&1; then
-    echo "$matching" | jq -r '.[0]'
-  else
-    echo "$matching" | jq -r '.'
+    local low
+    low="$(echo "$matching" | jq -r '.[0]')"
+    if [[ -z "$low" || "$low" == "null" ]]; then
+      echo "error: empty version list for ${name}@${range}" >&2
+      return 1
+    fi
+    printf '%s\n' "$low"
+    return 0
   fi
+  echo "$matching" | jq -r '.'
 }
 
 build_lowest_overrides() {
@@ -96,8 +118,10 @@ build_lowest_overrides() {
   local name range low
   while IFS=$'\t' read -r name range; do
     [[ -z "$name" ]] && continue
-    low="$(lowest_satisfying "$name" "$range")"
-    # Diagnostics on stderr so stdout stays pure JSON for --argjson.
+    if ! low="$(lowest_satisfying "$name" "$range")"; then
+      return 1
+    fi
+    # Diagnostics on stderr so stdout stays pure JSON.
     printf '  lowest for %s@%s -> %s\n' "$name" "$range" "$low" >&2
     overrides="$(jq -c --arg n "$name" --arg v "$low" '. + {($n): $v}' <<<"$overrides")"
   done < <(echo "$DEPS_JSON" | jq -r 'to_entries[]? | "\(.key)\t\(.value)"')
@@ -109,6 +133,10 @@ run_audit_in_dir() {
   local dir="$2"
   (
     cd "$dir"
+    if [[ ! -f package-lock.json ]]; then
+      echo "error: [$label] package-lock.json missing; refusing to audit an empty tree" >&2
+      return 1
+    fi
     log ""
     log "[$label] installed production tree:"
     npm ls --omit=dev --all || true
@@ -149,7 +177,10 @@ scenario_lowest() {
   header "Scenario: LOWEST (direct production deps pinned to range minimums)"
   log "Building overrides from published dependency ranges..."
   local overrides
-  overrides="$(build_lowest_overrides)"
+  if ! overrides="$(build_lowest_overrides)"; then
+    log "[lowest] RESULT: FAILED (could not pin lowest direct production versions)"
+    return 1
+  fi
   log "overrides: $overrides"
 
   local dir="$WORKDIR/lowest"
@@ -210,8 +241,14 @@ FAILED_SCENARIOS=()
 run_scenario() {
   local name="$1"
   local fn="$2"
+  # Keep errexit inside the scenario so a failed install/lookup cannot be
+  # overwritten by a later successful audit. Capture status in the parent so
+  # remaining scenarios still run.
   set +e
-  "$fn"
+  (
+    set -euo pipefail
+    "$fn"
+  )
   local code=$?
   set -e
   if [[ $code -ne 0 ]]; then
@@ -242,5 +279,5 @@ if [[ $FAILED -eq 0 ]]; then
 fi
 
 log "FAILED scenarios: ${FAILED_SCENARIOS[*]}"
-log "A production vulnerability was found in at least one consumer/install scenario."
+log "A scenario failed (production vulnerabilities or setup/lookup error)."
 exit 1
