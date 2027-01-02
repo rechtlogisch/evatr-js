@@ -1,0 +1,51 @@
+name: Dependabot auto-merge
+
+# Approve and enable auto-merge for development / indirect dependency PRs only.
+# Direct production dependency updates are left for manual review.
+# Auto-merge still waits for required status checks (tests + production audit).
+on:
+  pull_request:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  dependabot:
+    runs-on: ubuntu-latest
+    if: github.event.pull_request.user.login == 'dependabot[bot]'
+    steps:
+      - name: Fetch Dependabot metadata
+        id: metadata
+        uses: dependabot/fetch-metadata@v2
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Approve and enable auto-merge for non-production Dependabot PRs
+        if: >-
+          steps.metadata.outputs.dependency-type == 'direct:development' ||
+          steps.metadata.outputs.dependency-type == 'indirect'
+        run: |
+          set -euo pipefail
+          echo "dependency-type=${DEPENDENCY_TYPE}"
+          echo "dependency-names=${DEPENDENCY_NAMES}"
+          echo "update-type=${UPDATE_TYPE}"
+          gh pr review --approve "$PR_URL"
+          gh pr merge --auto --squash "$PR_URL"
+        env:
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DEPENDENCY_TYPE: ${{ steps.metadata.outputs.dependency-type }}
+          DEPENDENCY_NAMES: ${{ steps.metadata.outputs.dependency-names }}
+          UPDATE_TYPE: ${{ steps.metadata.outputs.update-type }}
+
+      - name: Skip auto-merge for direct production dependencies
+        if: steps.metadata.outputs.dependency-type == 'direct:production'
+        run: |
+          echo "Skipping auto-merge for direct production dependency update:"
+          echo "  dependency-names=${DEPENDENCY_NAMES}"
+          echo "  update-type=${UPDATE_TYPE}"
+          echo "Production dependency PRs require manual review."
+        env:
+          DEPENDENCY_NAMES: ${{ steps.metadata.outputs.dependency-names }}
+          UPDATE_TYPE: ${{ steps.metadata.outputs.update-type }}

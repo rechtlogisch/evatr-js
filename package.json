@@ -30,6 +30,7 @@
     "test": "jest --testPathIgnorePatterns='/*.external.test.ts'",
     "type:check": "tsc --noEmit",
     "quality": "npm run update:api check && npm run test:smoke && npm run format:check && npm run lint && npm run type:check && npm run test && npm run test:external && npm run test:coverage",
+    "audit:published": "scripts/audit-published-release.sh",
     "update:api": "ts-node scripts/update-api.ts"
   },
   "keywords": [
@@ -70,7 +71,7 @@
     "axios": "^1.15.0"
   },
   "overrides": {
-    "glob": "^14.0",
+    "glob": "^15.0.14",
     "minimatch": "^11.0"
   },
   "allowScripts": {

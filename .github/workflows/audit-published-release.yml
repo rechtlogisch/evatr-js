@@ -1,0 +1,31 @@
+name: Audit published release
+
+# Daily check of the latest npm release as consumers install it (production deps only).
+# Fails when any scenario finds a production vulnerability so GitHub notifies maintainers.
+on:
+  schedule:
+    - cron: '0 7 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit-published-release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Use Node.js 22.x
+        uses: actions/setup-node@v6
+        with:
+          node-version: 22.x
+
+      - name: Audit published release (highest + lowest + tag lockfile)
+        env:
+          PACKAGE_NAME: evatr-api
+        run: |
+          set -euo pipefail
+          chmod +x scripts/audit-published-release.sh
+          scripts/audit-published-release.sh all

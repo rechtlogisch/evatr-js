@@ -428,6 +428,8 @@ Please see [CONTRIBUTING](.github/CONTRIBUTING.md) for details.
 
 If you discover any security-related issues, please email [open-source@rechtlogisch.de](mailto:open-source@rechtlogisch.de) instead of using the issue tracker.
 
+CI treats **production** dependency vulnerabilities as blocking (`npm audit --omit=dev` on push/PR, plus a daily audit of the latest published `evatr-api` release as consumers install it). Full-tree `npm audit` (including `devDependencies`) is recorded as informational only. Dependabot opens version-update PRs for both production and development dependencies; development and indirect updates can be auto-merged when required checks pass.
+
 ## Credits
 
 - [Krzysztof Tomasz Zembrowski](https://github.com/zembrowski)
